@@ -450,22 +450,24 @@ func (s *BotService) ChatbotCompletion(
 //     reference.
 //   - The final frame's `answer` is empty whenever text was already
 //     streamed as deltas (python async_chat sets final["answer"] = ""),
-//     so accumulating consumers do not double the text. The full text
-//     is sent when nothing was streamed (single-shot results such as
-//     the structured-SQL path) and on error finals, so a mid-stream
-//     pipeline failure still reaches the wire after partial deltas.
+//     so accumulating consumers do not double the text, except for an
+//     authoritative final answer (below). The
+//     full text is sent when nothing was streamed (single-shot results
+//     such as the structured-SQL path) and on error finals, so a
+//     mid-stream pipeline failure still reaches the wire after partial
+//     deltas.
 //   - An authoritative final answer (AnswerIsAuthoritative: agentic
 //     turns, whose citation handles are already compacted against the
 //     shipped reference) is the exception: it is sent on the final
 //     frame, replacing the streamed text client-side, and persisted
 //     as-is, matching chat_session.go. An empty one changes nothing.
-//   - Otherwise the persisted assistant turn is the raw streamed text, NOT the
-//     decorated final answer. The decorated text carries server-side
-//     [ID:n] citation markers; persisting it feeds fabricated markers
-//     back into the next turn's prompt, and models that imitate the
-//     history format then emit markers for turns whose retrieval
-//     returned nothing — which the widget renders as a citation icon
-//     with "Reference unavailable".
+//   - Otherwise the persisted assistant turn is the raw streamed text,
+//     NOT the decorated final answer. The decorated text carries
+//     server-side [ID:n] citation markers; persisting it feeds
+//     fabricated markers back into the next turn's prompt, and models
+//     that imitate the history format then emit markers for turns whose
+//     retrieval returned nothing — which the widget renders as a
+//     citation icon with "Reference unavailable".
 func (s *BotService) streamChatbotTurn(
 	ctx context.Context,
 	session *entity.API4Conversation,
@@ -479,7 +481,8 @@ func (s *BotService) streamChatbotTurn(
 		// <think>/</think> tags the marker frames stand for), i.e. what
 		// the client already rendered. fullAnswer additionally tracks
 		// the decorated final answer for error detection and the
-		// no-delta fallback.
+		// no-delta fallback, and carries the authoritative final
+		// answer of an agentic turn.
 		var rawAnswer, fullAnswer string
 		var finalRef map[string]any
 

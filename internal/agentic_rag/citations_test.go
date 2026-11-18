@@ -254,7 +254,11 @@ func TestCanonicalizeBareHandles(t *testing.T) {
 		{"reference definition", "[3]: https://example.com", 10, "[3]: https://example.com"},
 		{"indexing", "arr[0] and m[1][2]", 10, "arr[0] and m[1][2]"},
 		{"adjacent handles", "Both [3][4].", 10, "Both [ID:3][ID:4]."},
-		{"already canonical", "Fact [ID:1] and footnote [2]", 10, "Fact [ID:1] and footnote [2]"},
+		{"mixed_canonical_and_bare", "Fact [ID:1] and footnote [2]", 10, "Fact [ID:1] and footnote [ID:2]"},
+		{"out of range predecessor", "[87][12]", 80, "[87][ID:12]"},
+		{"reference style link", "See [text][2]", 10, "See [text][2]"},
+		{"match at string start", "[2] starts", 10, "[ID:2] starts"},
+		{"overflow kept", "Big [99999999999999999999]", 10, "Big [99999999999999999999]"},
 		{"no registry", "Fact [3]", 0, "Fact [3]"},
 	}
 	for _, c := range cases {
