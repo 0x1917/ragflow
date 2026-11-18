@@ -285,3 +285,47 @@ func TestBareHandlesResolveAfterCanonicalization(t *testing.T) {
 		t.Fatalf("cited = %v, want %v", cited, want)
 	}
 }
+
+func TestCanonicalizeRefHandles(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		max  int
+		want string
+	}{
+		{"adjacent", "Fact [ref=14][ref=11].", 20, "Fact [ID:14][ID:11]."},
+		{"quoted", `Fact [ref="3"].`, 10, "Fact [ID:3]."},
+		{"colon and case", "Fact [REF: 4].", 10, "Fact [ID:4]."},
+		{"space", "Fact [ref 6].", 10, "Fact [ID:6]."},
+		{"parenthesized", "Fact (ref=5).", 10, "Fact [ID:5]."},
+		{"grouped", "Fact [ref=14, ref=15].", 20, "Fact [ID:14][ID:15]."},
+		{"grouped partly out of range", "Fact [ref=2, ref=99].", 20, "Fact [ID:2]."},
+		{"out of range kept", "Fact [ref=99].", 20, "Fact [ref=99]."},
+		{"unbracketed prose kept", "the ref=3 attribute", 10, "the ref=3 attribute"},
+		{"other words kept", "See [reference 3] and [refs 4].", 10, "See [reference 3] and [refs 4]."},
+		{"no registry", "Fact [ref=3].", 0, "Fact [ref=3]."},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := CanonicalizeRefHandles(c.in, c.max); got != c.want {
+				t.Errorf("CanonicalizeRefHandles(%q, %d) = %q, want %q", c.in, c.max, got, c.want)
+			}
+		})
+	}
+}
+
+// Seen in production: the model copied the tools' `ref=n` attribute into the
+// marker, so no handle resolved and the reference came back empty.
+func TestRefHandlesResolveAfterCanonicalization(t *testing.T) {
+	r := NewEvidenceRegistry()
+	for i := 0; i < 120; i++ {
+		r.Stamp(fmt.Sprintf("c%d", i))
+	}
+	answer := "Imperialism is a stage [ref=14][ref=11]. Monopolies [ref=97] [ref=14]."
+
+	cited := CitedIDsFromMarkers(CanonicalizeRefHandles(answer, len(r.IDs())), r)
+	want := []string{"c14", "c11", "c97"}
+	if len(cited) != len(want) || cited[0] != want[0] || cited[1] != want[1] || cited[2] != want[2] {
+		t.Fatalf("cited = %v, want %v", cited, want)
+	}
+}

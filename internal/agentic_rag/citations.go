@@ -245,6 +245,46 @@ func CanonicalizeBareHandles(answer string, maxIndex int) string {
 	return b.String()
 }
 
+// refHandleRE matches a handle the model wrote with the tools' `ref` attribute
+// name instead of "ID:" — "[ref=14]", `[ref="14"]`, "[ref: 14]", "(ref=14)" —
+// including a group of them in one marker ("[ref=14, ref=15]").
+var refHandleRE = regexp.MustCompile(`(?i)[\[(]\s*ref\s*[=:]?\s*"?[0-9]+"?(?:\s*,\s*ref\s*[=:]?\s*"?[0-9]+"?)*\s*[\])]`)
+
+// CanonicalizeRefHandles rewrites a "[ref=n]" marker to the canonical "[ID:n]",
+// so this package's `\[ID:(\d+)\]` scanner can resolve it.
+//
+// The tool results print each passage's handle as `ref="n"` (or `ref=n` on a
+// claim line), and models sometimes copy that attribute into the marker. Such
+// a marker is invisible to every citation scanner, server and client, so the
+// passage never enters the reference and the answer renders with none.
+//
+// A group marker becomes one canonical marker per in-range handle. A handle
+// naming a passage the registry never published (n >= maxIndex) is dropped
+// from a group; a marker with no in-range handle stays as written. Unbracketed
+// prose ("the ref=3 attribute") is left alone. maxIndex <= 0 means the caller
+// has no registry to bound against, and the text is left untouched.
+func CanonicalizeRefHandles(answer string, maxIndex int) string {
+	if answer == "" || maxIndex <= 0 {
+		return answer
+	}
+	return refHandleRE.ReplaceAllStringFunc(answer, func(m string) string {
+		var b strings.Builder
+		for _, num := range handleNumberRE.FindAllString(m, -1) {
+			n, err := strconv.Atoi(num)
+			if err != nil || n >= maxIndex {
+				continue
+			}
+			b.WriteString("[ID:")
+			b.WriteString(strconv.Itoa(n))
+			b.WriteString("]")
+		}
+		if b.Len() == 0 {
+			return m
+		}
+		return b.String()
+	})
+}
+
 // CitedIDsFromMarkers maps the answer's [ID:n] handles back to chunk ids, in
 // first-citation order, deduplicated. A handle naming a passage the registry
 // never published is ignored. Returns nil when the answer carries no handle
