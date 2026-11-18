@@ -62,6 +62,25 @@ func TestBuildAgenticReferenceRetainsWebChunkCitations(t *testing.T) {
 	}
 }
 
+func TestBuildAgenticReferenceResolvesBareHandles(t *testing.T) {
+	registry := agentic_rag.NewEvidenceRegistry()
+	registry.Stamp("uncited-corpus-chunk")
+	registry.StampWebResult(agentic_rag.WebResult{Title: "Public source", URL: "https://example.com/source", Content: "Public facts."})
+	registry.StampWebResult(agentic_rag.WebResult{URL: "https://example.com/uncited", Content: "Other facts."})
+	s := &ChatPipelineService{}
+	reference, marked := s.buildAgenticReference(t.Context(), "tenant", []string{"kb"}, "Public facts. [1]", registry)
+	if !strings.Contains(marked, "[ID:0]") || strings.Contains(marked, "[1]") {
+		t.Errorf("bare handle was not resolved to its reference position: %q", marked)
+	}
+	chunks, ok := reference["chunks"].([]map[string]interface{})
+	if !ok || len(chunks) != 1 {
+		t.Fatalf("expected only the cited web chunk: %v", reference)
+	}
+	if chunks[0]["id"] != registry.IDs()[1] {
+		t.Errorf("wrong chunk cited: %v", chunks[0])
+	}
+}
+
 func TestSentenceSplit_PlainText(t *testing.T) {
 	result := sentenceSplit("Hello world. This is a test.")
 	if len(result) < 2 {

@@ -239,3 +239,45 @@ func TestGroupedHandlesResolveAfterExpansion(t *testing.T) {
 		t.Fatalf("marked = %q, want %q", marked, wantMarked)
 	}
 }
+
+func TestCanonicalizeBareHandles(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		max  int
+		want string
+	}{
+		{"plain", "Fact [3]. More [12].", 20, "Fact [ID:3]. More [ID:12]."},
+		{"think block", "<think>a [0]</think>\n\nb [1]", 5, "<think>a [ID:0]</think>\n\nb [ID:1]"},
+		{"out of range kept", "In [1984] and [4]", 10, "In [1984] and [ID:4]"},
+		{"markdown link", "See [2](https://example.com) [2]", 10, "See [2](https://example.com) [ID:2]"},
+		{"reference definition", "[3]: https://example.com", 10, "[3]: https://example.com"},
+		{"indexing", "arr[0] and m[1][2]", 10, "arr[0] and m[1][2]"},
+		{"adjacent handles", "Both [3][4].", 10, "Both [ID:3][ID:4]."},
+		{"already canonical", "Fact [ID:1] and footnote [2]", 10, "Fact [ID:1] and footnote [2]"},
+		{"no registry", "Fact [3]", 0, "Fact [3]"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := CanonicalizeBareHandles(c.in, c.max); got != c.want {
+				t.Errorf("CanonicalizeBareHandles(%q, %d) = %q, want %q", c.in, c.max, got, c.want)
+			}
+		})
+	}
+}
+
+// The reported failure: the model dropped the "ID:" prefix, so no handle
+// resolved and the reference came back empty.
+func TestBareHandlesResolveAfterCanonicalization(t *testing.T) {
+	r := NewEvidenceRegistry()
+	for i := 0; i < 150; i++ {
+		r.Stamp(fmt.Sprintf("c%d", i))
+	}
+	answer := "Marx [109]. Engels [132] [109]."
+
+	cited := CitedIDsFromMarkers(CanonicalizeBareHandles(answer, len(r.IDs())), r)
+	want := []string{"c109", "c132"}
+	if len(cited) != len(want) || cited[0] != want[0] || cited[1] != want[1] {
+		t.Fatalf("cited = %v, want %v", cited, want)
+	}
+}

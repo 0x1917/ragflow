@@ -44,13 +44,14 @@ func (s *ChatPipelineService) buildAgenticReference(ctx context.Context, tenantI
 	// the entire text rather than a post-`</think>` tail: a handle sitting in
 	// the thinking stretch is cited exactly like one in the visible prose.
 	//
-	// Two shapes need repair, and both are invisible to every scanner
+	// Three shapes need repair, and all are invisible to every scanner
 	// downstream — this package's `\[ID:(\d+)\]` and the client's marker regex
 	// each stop at the first non-digit:
-	//   - a near-canonical marker ("(ID:47)", "[ID: 47]", "【ID:47】"), and
-	//   - several handles compressed into one marker ("[ID:47, ID:115]").
-	normalized := agentic_rag.ExpandCommaCitations(
-		RepairBadCitationFormats(final), len(registry.IDs()))
+	//   - a near-canonical marker ("(ID:47)", "[ID: 47]", "【ID:47】"),
+	//   - several handles compressed into one marker ("[ID:47, ID:115]"), and
+	//   - a bare handle with the prefix dropped ("[47]").
+	normalized := agentic_rag.CanonicalizeBareHandles(agentic_rag.ExpandCommaCitations(
+		RepairBadCitationFormats(final), len(registry.IDs())), len(registry.IDs()))
 	// A model may cite a web result with a Markdown link instead of its
 	// handle. Only links to sources actually shown during this run qualify.
 	linkedURLs := make(map[string]bool)

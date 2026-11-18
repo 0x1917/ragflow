@@ -174,6 +174,62 @@ func ExpandCommaCitations(answer string, maxIndex int) string {
 	})
 }
 
+// bareHandleRE matches a handle written without its prefix ("[109]").
+var bareHandleRE = regexp.MustCompile(`\[(\d+)\]`)
+
+// CanonicalizeBareHandles rewrites a bare "[n]" marker to the canonical
+// "[ID:n]", so both this package's scanner and the client's citation pass can
+// resolve it.
+//
+// Models sometimes drop the "ID:" prefix from the handle they were shown, and
+// "[109]" matches neither `\[ID:(\d+)\]` nor the client's marker regex, so the
+// answer ends up with an empty reference. An answer that already carries a
+// canonical marker is left alone: the model followed the format, so any other
+// "[n]" in it is ordinary text such as a footnote. A number the registry never
+// published (n >= maxIndex) stays as written, as does a "[n]" that is a
+// Markdown link ("[2](url)"), a reference definition ("[3]: url") or an index
+// ("arr[0]", "m[1][2]"). maxIndex <= 0 means the caller has no registry to
+// bound against, and the text is left untouched.
+func CanonicalizeBareHandles(answer string, maxIndex int) string {
+	if answer == "" || maxIndex <= 0 || citedRefRE.MatchString(answer) {
+		return answer
+	}
+	var b strings.Builder
+	last := 0
+	prevEnd := -1          // end offset of the previous match
+	prevRewritten := false // whether that match was rewritten
+	for _, loc := range bareHandleRE.FindAllStringSubmatchIndex(answer, -1) {
+		start, end := loc[0], loc[1]
+		n, err := strconv.Atoi(answer[loc[2]:loc[3]])
+		if err != nil || n >= maxIndex {
+			prevEnd, prevRewritten = end, false
+			continue
+		}
+		adjacent := start == prevEnd
+		skip := false
+		if end < len(answer) && (answer[end] == '(' || answer[end] == ':') {
+			skip = true
+		} else if adjacent {
+			skip = !prevRewritten
+		} else if start > 0 {
+			c := answer[start-1]
+			skip = c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+		}
+		if skip {
+			prevEnd, prevRewritten = end, false
+			continue
+		}
+		b.WriteString(answer[last:start])
+		b.WriteString("[ID:")
+		b.WriteString(strconv.Itoa(n))
+		b.WriteString("]")
+		last = end
+		prevEnd, prevRewritten = end, true
+	}
+	b.WriteString(answer[last:])
+	return b.String()
+}
+
 // CitedIDsFromMarkers maps the answer's [ID:n] handles back to chunk ids, in
 // first-citation order, deduplicated. A handle naming a passage the registry
 // never published is ignored. Returns nil when the answer carries no handle
