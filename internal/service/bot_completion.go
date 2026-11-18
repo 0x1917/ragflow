@@ -454,7 +454,12 @@ func (s *BotService) ChatbotCompletion(
 //     is sent when nothing was streamed (single-shot results such as
 //     the structured-SQL path) and on error finals, so a mid-stream
 //     pipeline failure still reaches the wire after partial deltas.
-//   - The persisted assistant turn is the raw streamed text, NOT the
+//   - An authoritative final answer (AnswerIsAuthoritative: agentic
+//     turns, whose citation handles are already compacted against the
+//     shipped reference) is the exception: it is sent on the final
+//     frame, replacing the streamed text client-side, and persisted
+//     as-is, matching chat_session.go. An empty one changes nothing.
+//   - Otherwise the persisted assistant turn is the raw streamed text, NOT the
 //     decorated final answer. The decorated text carries server-side
 //     [ID:n] citation markers; persisting it feeds fabricated markers
 //     back into the next turn's prompt, and models that imitate the
@@ -506,10 +511,16 @@ func (s *BotService) streamChatbotTurn(
 					finalRef = res.Reference
 				}
 				errored := strings.HasPrefix(fullAnswer, "**ERROR**")
+				// An authoritative final answer (agentic turns: citation
+				// handles already compacted against the shipped
+				// reference) supersedes the streamed deltas, whose
+				// markers are run-level and no longer match the
+				// reference. Mirrors chat_session.go.
+				authoritative := res.AnswerIsAuthoritative && res.Answer != ""
 				// Save the completed answer before delivering the final SSE frame.
 				if !errored {
 					persisted := rawAnswer
-					if persisted == "" {
+					if authoritative || persisted == "" {
 						persisted = fullAnswer
 					}
 					saveCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -519,7 +530,7 @@ func (s *BotService) streamChatbotTurn(
 					cancel()
 				}
 				finalData := ""
-				if rawAnswer == "" || errored {
+				if authoritative || rawAnswer == "" || errored {
 					// The final frame is the only carrier of the text
 					// when nothing was streamed as deltas; on a
 					// pipeline-level error it must still carry the
