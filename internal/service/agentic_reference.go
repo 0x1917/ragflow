@@ -44,24 +44,13 @@ func (s *ChatPipelineService) buildAgenticReference(ctx context.Context, dataset
 	// the entire text rather than a post-`</think>` tail: a handle sitting in
 	// the thinking stretch is cited exactly like one in the visible prose.
 	//
-	// Four shapes need repair:
-	//   - a marker that names the tools' `ref` attribute instead of "ID:"
-	//     ("[ref=47]", `[ref="47"]`), which no citation scanner matches. It is
-	//     canonicalized first, so RepairBadCitationFormats' "ref12" rule cannot
-	//     turn "[ref 47]" into "[[ID:47]]",
-	//   - a near-canonical marker ("(ID:47)", "[ID: 47]", "【ID:47】"), which
-	//     neither this package's `\[ID:(\d+)\]` nor the client's marker regex
-	//     matches,
-	//   - several handles compressed into one marker ("[ID:47, ID:115]"), which
-	//     both stop at the comma, and
-	//   - a bare handle with the prefix dropped ("[47]"). The server's regex
-	//     never sees it, so the passage would not enter the reference; the client
-	//     does match it, but renders it as a positional citation into the
-	//     compacted list, i.e. pointing at the wrong chunk. It must be
-	//     canonicalized before compaction.
-	handles := len(registry.IDs())
-	normalized := agentic_rag.CanonicalizeBareHandles(agentic_rag.ExpandCommaCitations(
-		RepairBadCitationFormats(agentic_rag.CanonicalizeRefHandles(final, handles)), handles), handles)
+	// Two shapes need repair, and both are invisible to every scanner
+	// downstream — this package's `\[ID:(\d+)\]` and the client's marker regex
+	// each stop at the first non-digit:
+	//   - a near-canonical marker ("(ID:47)", "[ID: 47]", "【ID:47】"), and
+	//   - several handles compressed into one marker ("[ID:47, ID:115]").
+	normalized := agentic_rag.ExpandCommaCitations(
+		RepairBadCitationFormats(final), len(registry.IDs()))
 	// A model may cite a web result with a Markdown link instead of its
 	// handle. Only links to sources actually shown during this run qualify.
 	linkedURLs := make(map[string]bool)
