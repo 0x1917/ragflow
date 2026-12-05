@@ -131,6 +131,13 @@ function ReferenceCard({
   );
 }
 
+// A flick on a touch screen keeps its momentum instead of stopping at the
+// next slide; mouse and arrow navigation still snap slide by slide.
+const CarouselOptions = {
+  align: 'start',
+  breakpoints: { '(pointer: coarse)': { dragFree: true } },
+} as const;
+
 function ImageCarousel({ images }: { images: ReferenceItem[] }) {
   const buttonVisibilityClass = getButtonVisibilityClass(images.length);
 
@@ -157,18 +164,14 @@ function ImageCarousel({ images }: { images: ReferenceItem[] }) {
         );
       }}
     >
-      <Carousel
-        className="w-full"
-        opts={{
-          align: 'start',
-        }}
-      >
+      <Carousel className="w-full" opts={CarouselOptions}>
         <CarouselContent>
           {images.map((item) => (
             <CarouselItem
               key={item.index}
               className="
-              basis-full
+              basis-auto
+              max-w-full
               @sm:basis-1/2
               @md:basis-1/3
               @lg:basis-1/4
