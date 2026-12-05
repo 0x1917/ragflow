@@ -38,7 +38,7 @@ func TestBuildAgenticReferenceRetainsWebChunkCitations(t *testing.T) {
 			registry.StampWebResult(web)
 			registry.StampWebResult(agentic_rag.WebResult{URL: "https://example.com/uncited", Content: "Other facts."})
 			s := &ChatPipelineService{}
-			reference, marked := s.buildAgenticReference(t.Context(), "tenant", []string{"kb"}, answer, registry)
+			reference, marked := s.buildAgenticReference(t.Context(), []string{"kb"}, answer, registry)
 			if !strings.Contains(marked, "[ID:0]") || strings.Contains(marked, "[ID:1]") {
 				t.Errorf("citation was not compacted to its reference position: %q", marked)
 			}
@@ -68,7 +68,7 @@ func TestBuildAgenticReferenceResolvesBareHandles(t *testing.T) {
 	registry.StampWebResult(agentic_rag.WebResult{Title: "Public source", URL: "https://example.com/source", Content: "Public facts."})
 	registry.StampWebResult(agentic_rag.WebResult{URL: "https://example.com/uncited", Content: "Other facts."})
 	s := &ChatPipelineService{}
-	reference, marked := s.buildAgenticReference(t.Context(), "tenant", []string{"kb"}, "Public facts. [1]", registry)
+	reference, marked := s.buildAgenticReference(t.Context(), []string{"kb"}, "Public facts. [1]", registry)
 	if !strings.Contains(marked, "[ID:0]") || strings.Contains(marked, "[1]") {
 		t.Errorf("bare handle was not resolved to its reference position: %q", marked)
 	}
@@ -91,7 +91,7 @@ func TestBuildAgenticReferenceResolvesRefHandles(t *testing.T) {
 			registry.StampWebResult(agentic_rag.WebResult{Title: "Public source", URL: "https://example.com/source", Content: "Public facts."})
 			registry.StampWebResult(agentic_rag.WebResult{URL: "https://example.com/uncited", Content: "Other facts."})
 			s := &ChatPipelineService{}
-			reference, marked := s.buildAgenticReference(t.Context(), "tenant", []string{"kb"}, answer, registry)
+			reference, marked := s.buildAgenticReference(t.Context(), []string{"kb"}, answer, registry)
 			if !strings.HasSuffix(marked, "Public facts. [ID:0]") {
 				t.Errorf("ref handle was not resolved to its reference position: %q", marked)
 			}
@@ -408,6 +408,10 @@ func TestRepairBadCitationFormats(t *testing.T) {
 		{"(*ID: 5*)", "[ID:5]"},  // single star, spaced
 		{"(ID:12)", "[ID:12]"},   // plain parenthetical (existing pattern)
 		{"[ID: 12]", "[ID:12]"},  // already canonical-ish but spaced
+		{"[ref=14] [ref: 15] [ref 16] [ref17]", "[ID:14] [ID:15] [ID:16] [ID:17]"},
+		{"ref=18 ref:19 ref20", "[ID:18] [ID:19] [ID:20]"},
+		{"[reference 31] prefer=32", "[reference 31] prefer=32"},
+		{"https://example.com/?ref=12", "https://example.com/?ref=12"},
 		{"Built in 1865 (**ID:1**).", "Built in 1865 [ID:1]."},
 		{"plain text no cites", "plain text no cites"},
 	}
@@ -415,6 +419,14 @@ func TestRepairBadCitationFormats(t *testing.T) {
 		if got := RepairBadCitationFormats(c.in); got != c.want {
 			t.Errorf("RepairBadCitationFormats(%q) = %q, want %q", c.in, got, c.want)
 		}
+	}
+}
+
+func TestCitationStreamFilterPreservesURLRefQuery(t *testing.T) {
+	var filter citationStreamFilter
+	got := filter.write("See https://example.com/?ref=") + filter.write("12 now.") + filter.flush()
+	if got != "See https://example.com/?ref=12 now." {
+		t.Fatalf("URL query parameter changed by citation filtering: %q", got)
 	}
 }
 
@@ -433,5 +445,15 @@ func TestCitationStreamFilter(t *testing.T) {
 	got += filter.flush()
 	if got != want {
 		t.Fatalf("filtered answer=%q, want %q", got, want)
+	}
+}
+
+func TestCitationStreamFilterHoldsRefMarkersAcrossDeltas(t *testing.T) {
+	var filter citationStreamFilter
+	if got := filter.write("Answer [ref="); got != "Answer " {
+		t.Fatalf("partial ref marker leaked into stream: %q", got)
+	}
+	if got := filter.write("14] continues."); got != " continues." {
+		t.Fatalf("completed ref marker leaked into stream: %q", got)
 	}
 }

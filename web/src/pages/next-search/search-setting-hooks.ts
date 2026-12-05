@@ -30,77 +30,89 @@ import { Control, UseFormTrigger, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 
-export const buildSearchSettingFormSchema = (t: (key: string) => string) =>
-  z
-    .object({
-      search_id: z.string().optional(),
-      name: z.string().min(1, t('search.nameRequired')),
-      avatar: z.string().optional(),
-      description: z.string().optional(),
-      search_config: z.object({
-        kb_ids: z.array(z.string()).min(1, t('search.datasetRequired')),
-        keywords_similarity_weight: z.number().min(0).max(1),
-        web_search: z.boolean(),
-        similarity_threshold: z.number(),
-        use_kg: z.boolean(),
-        rerank_id: z.string(),
-        use_rerank: z.boolean(),
-        ...rerankCandidatesCountSchema,
-        summary: z.boolean(),
-        llm_setting: z.object({
-          ...LlmSettingFieldSchema,
-          ...LLMIdFormField,
-        }),
-        related_search: z.boolean(),
-        query_mindmap: z.boolean(),
-        doc_ids: z.array(z.string()),
-        chat_id: z.string(),
-        highlight: z.boolean(),
-        keyword: z.boolean(),
-        chat_settingcross_languages: z.array(z.string()),
-        ...MetadataFilterSchema,
-      }),
-      ...LlmSettingEnabledSchema,
-    })
-    .superRefine((data, ctx) => {
-      if (data.search_config.use_rerank && !data.search_config.rerank_id) {
-        ctx.addIssue({
-          path: ['search_config', 'rerank_id'],
-          message: t('search.rerankModelRequired'),
-          code: z.ZodIssueCode.custom,
-        });
-      }
+export const SearchSettingFormSchema = z
+  .object({
+    search_id: z.string().optional(),
+    name: z.string().min(1, 'Name is required'),
+    avatar: z.string().optional(),
+    description: z.string().optional(),
+    search_config: z.object({
+      kb_ids: z.array(z.string()).min(1, 'At least one dataset is required'),
+      keywords_similarity_weight: z.number().min(0).max(1),
+      web_search: z.boolean(),
+      similarity_threshold: z.number(),
+      use_kg: z.boolean(),
+      rerank_id: z.string(),
+      use_rerank: z.boolean(),
+      ...rerankCandidatesCountSchema,
+      summary: z.boolean(),
+      llm_setting: z.object({ ...LlmSettingFieldSchema, ...LLMIdFormField }),
+      related_search: z.boolean(),
+      query_mindmap: z.boolean(),
+      doc_ids: z.array(z.string()),
+      chat_id: z.string(),
+      highlight: z.boolean(),
+      keyword: z.boolean(),
+      chat_settingcross_languages: z.array(z.string()),
+      ...MetadataFilterSchema,
+    }),
+    ...LlmSettingEnabledSchema,
+  })
+  .superRefine((data, ctx) => {
+    if (data.search_config.use_rerank && !data.search_config.rerank_id) {
+      ctx.addIssue({
+        path: ['search_config', 'rerank_id'],
+        message: 'Rerank model is required when rerank is enabled',
+        code: z.ZodIssueCode.custom,
+      });
+    }
 
-      const { summary, related_search, query_mindmap, llm_setting } =
-        data.search_config;
-      if ((summary || related_search || query_mindmap) && !llm_setting.llm_id) {
-        ctx.addIssue({
-          path: ['search_config', 'llm_setting', 'llm_id'],
-          message: t('search.modelRequired'),
-          code: z.ZodIssueCode.custom,
-        });
-      }
-    });
+    const { summary, related_search, query_mindmap, llm_setting } =
+      data.search_config;
+    if ((summary || related_search || query_mindmap) && !llm_setting.llm_id) {
+      ctx.addIssue({
+        path: ['search_config', 'llm_setting', 'llm_id'],
+        message:
+          'Model is required when AI summary, related search, or query mindmap is enabled',
+        code: z.ZodIssueCode.custom,
+      });
+    }
+  });
 
-export type SearchSettingFormData = z.infer<
-  ReturnType<typeof buildSearchSettingFormSchema>
->;
+export type SearchSettingFormData = z.infer<typeof SearchSettingFormSchema>;
+
+const isModelValidationReady = (state: ReturnType<typeof useModelValidIds>) =>
+  'isSettled' in state ? state.isSettled === true : state.isFetched;
 
 /**
- * Builds the translated schema and extends it with an existence check against
- * the added-model list: a persisted value may reference a model that has since
- * been deleted.
+ * Extends the static schema with an existence check against the added-model
+ * list: a persisted value may reference a model that has since been deleted.
  * Only validate selected models when their corresponding feature is enabled.
  */
-export const useSearchSettingFormSchema = () => {
+export const useSearchSettingFormSchema = (
+  resourceTenantId?: string,
+  accessUserId?: string | null,
+) => {
   const { t } = useTranslation();
-  const { validIds: validRerankIds, isFetched: modelsFetched } =
-    useModelValidIds(ModelTypeMap.rerank_id);
-  const { validIds: validLlmIds } = useModelValidIds(ModelTypeMap.llm_id);
+  const rerankModelState = useModelValidIds(
+    ModelTypeMap.rerank_id,
+    resourceTenantId,
+    accessUserId,
+  );
+  const llmModelState = useModelValidIds(
+    ModelTypeMap.llm_id,
+    resourceTenantId,
+    accessUserId,
+  );
+  const { validIds: validRerankIds } = rerankModelState;
+  const { validIds: validLlmIds } = llmModelState;
+  const modelsFetched =
+    isModelValidationReady(rerankModelState) &&
+    isModelValidationReady(llmModelState);
 
   const formSchema = useMemo(
     () =>
-      buildSearchSettingFormSchema(t).superRefine((formData, ctx) => {
+      SearchSettingFormSchema.superRefine((formData, ctx) => {
         if (!modelsFetched) return;
         const {
           use_rerank,
@@ -194,3 +206,12 @@ export const useRevalidatePersistedModels = ({
 
   return { rerankModelEnabled, llmRequired };
 };
+
+/*
+ * Enterprise modifications - keep on sync from open-source ragflow.
+ * - Wait for direct-model and model-group validation data to settle before
+ *   validating persisted search model references. The selectors support
+ *   enterprise model groups, so this readiness check cannot live in an overlay.
+ *   Fall back to isFetched when syncing to open-source, where isSettled and
+ *   model groups are unavailable.
+ */
