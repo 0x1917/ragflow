@@ -57,7 +57,6 @@ import {
   type CitationKey,
 } from '@/utils/citation-utils';
 import { getDirAttribute } from '@/utils/text-direction';
-import * as HoverCardPrimitive from '@radix-ui/react-hover-card';
 
 import { useFetchDocumentThumbnailsByIds } from '@/hooks/use-document-request';
 import { useLoadingPause } from '@/hooks/use-loading-pause';
@@ -74,6 +73,7 @@ import {
   HoverCardTrigger,
 } from '../ui/hover-card';
 import message from '../ui/message';
+import { CitationHoverCard } from '../citation-hover-card';
 import styles from './index.module.less';
 
 const getChunkKey = (match: string) => parseCitationIndex(match);
@@ -376,7 +376,7 @@ function MarkdownContent({
               </HoverCardContent>
             </HoverCard>
           )}
-          <div className={'space-y-2 max-w-[40vw] w-full'}>
+          <div className={'space-y-2 min-w-0 md:max-w-[40vw] w-full'}>
             <div
               dangerouslySetInnerHTML={{
                 __html: DOMPurify.sanitize(chunkItem?.content ?? ''),
@@ -406,19 +406,22 @@ function MarkdownContent({
                     fileExtension,
                     documentUrl,
                   )}
-                  className={classNames('text-ellipsis text-wrap', {
-                    // Only show the link affordance (hover underline) when the
-                    // document is actually actionable: either it has an
-                    // external url, or the source can be located AND a handler
-                    // is provided to do so. Otherwise the underline misleads
-                    // users into thinking the citation can be previewed.
-                    'hover:no-underline cursor-default':
-                      !documentUrl &&
-                      !(
-                        supportsSourceLocate(fileExtension) &&
-                        clickDocumentButton
-                      ),
-                  })}
+                  className={classNames(
+                    'text-ellipsis text-wrap shrink min-w-0 [overflow-wrap:anywhere]',
+                    {
+                      // Only show the link affordance (hover underline) when the
+                      // document is actually actionable: either it has an
+                      // external url, or the source can be located AND a handler
+                      // is provided to do so. Otherwise the underline misleads
+                      // users into thinking the citation can be previewed.
+                      'hover:no-underline cursor-default':
+                        !documentUrl &&
+                        !(
+                          supportsSourceLocate(fileExtension) &&
+                          clickDocumentButton
+                        ),
+                    },
+                  )}
                 >
                   {document?.doc_name}
                 </Button>
@@ -457,20 +460,15 @@ function MarkdownContent({
           }
 
           return (
-            <HoverCard key={`${String(chunkKey)}-${displayIndex}`}>
-              <HoverCardTrigger>
+            <CitationHoverCard
+              key={`${String(chunkKey)}-${displayIndex}`}
+              chip={
                 <bdi className="text-text-secondary bg-bg-card rounded-2xl px-1 mx-1 text-nowrap inline-block">
                   [{displayIndex + 1}]
                 </bdi>
-              </HoverCardTrigger>
-              {chunkItem && (
-                <HoverCardPrimitive.Portal>
-                  <HoverCardContent className="max-w-3xl">
-                    {renderPopoverContent(chunkKey)}
-                  </HoverCardContent>
-                </HoverCardPrimitive.Portal>
-              )}
-            </HoverCard>
+              }
+              content={chunkItem && renderPopoverContent(chunkKey)}
+            />
           );
         },
       );
